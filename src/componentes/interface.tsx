@@ -118,12 +118,14 @@ export function Page({
   back,
   children,
   narrow = false,
+  wide = false,
 }: {
   title: string;
   subtitle?: string;
   back?: string;
   children: ReactNode;
   narrow?: boolean;
+  wide?: boolean;
 }) {
   const location = useLocation();
   useEffect(() => {
@@ -144,7 +146,9 @@ export function Page({
         </h1>
         {subtitle && <p>{subtitle}</p>}
       </header>
-      <div className={"page-body " + (narrow ? "narrow" : "")}>{children}</div>
+      <div className={`page-body${narrow ? " narrow" : ""}${wide ? " wide" : ""}`}>
+        {children}
+      </div>
     </>
   );
 }

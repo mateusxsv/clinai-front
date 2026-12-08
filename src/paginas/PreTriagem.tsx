@@ -307,7 +307,8 @@ export function Triage() {
             : "Sugestão automatizada • pendente de avaliação profissional"
       }
       back="/inicio"
-      narrow
+      narrow={urgent || step !== 2}
+      wide={!urgent && step === 2}
     >
       {urgent ? (
         <Card className="urgent">
@@ -329,7 +330,7 @@ export function Triage() {
           <div className="progress">
             <span style={{ width: `${((step + 1) / 6) * 100}%` }} />
           </div>
-          <Card>
+          <Card className="triage-form-card">
             <form onSubmit={enviar}>
               {step === 0 && (
                 <>
@@ -366,94 +367,100 @@ export function Triage() {
                 <>
                   <h2>Conte o que você está sentindo</h2>
                   <p>Você pode marcar mais de uma opção, escrever ou gravar um relato.</p>
-                  <fieldset className="symptom-picker">
-                    <legend>Sintomas que se aplicam</legend>
-                    <div className="symptom-options">
-                      {opcoesSintomas.map((sintoma) => (
-                        <label className="symptom-option" key={sintoma}>
-                          <input
-                            type="checkbox"
-                            checked={(data.symptoms || []).includes(sintoma)}
-                            onChange={() => alternarSintoma(sintoma)}
+                  <div className="triage-intake-grid">
+                    <fieldset className="symptom-picker">
+                      <legend>Sintomas que se aplicam</legend>
+                      <div className="symptom-options">
+                        {opcoesSintomas.map((sintoma) => (
+                          <label className="symptom-option" key={sintoma}>
+                            <input
+                              type="checkbox"
+                              checked={(data.symptoms || []).includes(sintoma)}
+                              onChange={() => alternarSintoma(sintoma)}
+                            />
+                            <span>{sintoma}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                    <div className="triage-report-fields">
+                      <label className="field">
+                        <span>Descreva o principal incômodo</span>
+                        <textarea
+                          required={!audioBlob}
+                          minLength={audioBlob ? undefined : 5}
+                          rows={3}
+                          value={data.complaint}
+                          onChange={(e) => update("complaint", e.target.value)}
+                          placeholder="Conte com suas palavras o que está sentindo"
+                        />
+                      </label>
+                      {data.audioTranscript && (
+                        <label className="field">
+                          <span>Transcrição do áudio (confira e corrija, se necessário)</span>
+                          <textarea
+                            rows={3}
+                            value={data.audioTranscript}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              setData((current) => ({
+                                ...current,
+                                audioTranscript: value,
+                                ...(current.complaint === current.audioTranscript
+                                  ? { complaint: value }
+                                  : {}),
+                              }));
+                            }}
                           />
-                          <span>{sintoma}</span>
                         </label>
-                      ))}
+                      )}
+                      <div className="audio-control">
+                        <Button secondary onClick={alternarGravacao}>
+                          {recording ? <Square size={17} /> : <Mic size={18} />}
+                          {recording ? "Encerrar gravação" : audioBlob ? "Gravar novamente" : "Gravar relato"}
+                        </Button>
+                        <span>
+                          {recording
+                            ? "Gravando… limite de 60 segundos"
+                            : audioBlob
+                              ? "Áudio pronto para análise"
+                              : "O áudio será enviado somente se você autorizar a análise."}
+                        </span>
+                        {audioBlob && !recording && (
+                          <Button secondary onClick={() => setAudioBlob(null)}>
+                            Remover áudio
+                          </Button>
+                        )}
+                      </div>
+                      {audioError && <p className="error-message" role="alert">{audioError}</p>}
                     </div>
-                  </fieldset>
-                  <label className="field">
-                    <span>Descreva o principal incômodo</span>
-                    <textarea
-                      required={!audioBlob}
-                      minLength={audioBlob ? undefined : 5}
-                      rows={4}
-                      value={data.complaint}
-                      onChange={(e) => update("complaint", e.target.value)}
-                      placeholder="Conte com suas palavras o que está sentindo"
-                    />
-                  </label>
-                  {data.audioTranscript && (
-                    <label className="field">
-                      <span>Transcrição do áudio (confira e corrija, se necessário)</span>
-                      <textarea
-                        rows={4}
-                        value={data.audioTranscript}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setData((current) => ({
-                            ...current,
-                            audioTranscript: value,
-                            ...(current.complaint === current.audioTranscript
-                              ? { complaint: value }
-                              : {}),
-                          }));
-                        }}
-                      />
-                    </label>
-                  )}
-                  <div className="audio-control">
-                    <Button secondary onClick={alternarGravacao}>
-                      {recording ? <Square size={17} /> : <Mic size={18} />}
-                      {recording ? "Encerrar gravação" : audioBlob ? "Gravar novamente" : "Gravar relato"}
-                    </Button>
-                    <span>
-                      {recording
-                        ? "Gravando… limite de 60 segundos"
-                        : audioBlob
-                          ? "Áudio pronto para análise"
-                          : "O áudio será enviado somente se você autorizar a análise."}
-                    </span>
-                    {audioBlob && !recording && (
-                      <Button secondary onClick={() => setAudioBlob(null)}>
-                        Remover áudio
-                      </Button>
-                    )}
                   </div>
-                  {audioError && <p className="error-message" role="alert">{audioError}</p>}
-                  <Field
-                    label="Quando começou?"
-                    required={!audioBlob}
-                    value={data.onset}
-                    onChange={(e) => update("onset", e.target.value)}
-                  />
-                  <Field
-                    label="Onde sente o incômodo?"
-                    required={!audioBlob}
-                    value={data.location}
-                    onChange={(e) => update("location", e.target.value)}
-                  />
-                  <Select
-                    label="Como está evoluindo?"
-                    value={data.evolution}
-                    options={[
-                      "Não informado",
-                      "Continua igual",
-                      "Está melhorando",
-                      "Está piorando",
-                      "Não sei",
-                    ]}
-                    onChange={(v) => update("evolution", v)}
-                  />
+                  <div className="triage-details-grid">
+                    <Field
+                      label="Quando começou?"
+                      required={!audioBlob}
+                      value={data.onset}
+                      onChange={(e) => update("onset", e.target.value)}
+                    />
+                    <Field
+                      label="Onde sente o incômodo?"
+                      required={!audioBlob}
+                      value={data.location}
+                      onChange={(e) => update("location", e.target.value)}
+                    />
+                    <Select
+                      label="Como está evoluindo?"
+                      value={data.evolution}
+                      options={[
+                        "Não informado",
+                        "Continua igual",
+                        "Está melhorando",
+                        "Está piorando",
+                        "Não sei",
+                      ]}
+                      onChange={(v) => update("evolution", v)}
+                    />
+                  </div>
                 </>
               )}
               {step === 3 && (
