@@ -19,7 +19,12 @@ import {
 import { useApp } from "../estado";
 import { HealthSummary } from "./Autenticacao";
 import type { Report, TriageAssessment } from "../dominio/tipos";
-import { analisarPreTriagem, service } from "../servicos/api";
+import {
+  analisarPreTriagem,
+  criarTicketTranscricao,
+  enderecoWebSocketTranscricao,
+  service,
+} from "../servicos/api";
 
 const opcoesSintomas = [
   "Dor de cabeça",
@@ -36,21 +41,49 @@ const opcoesSintomas = [
   "Lesão ou trauma",
 ];
 
-const tamanhoMaximoAudio = 4 * 1024 * 1024;
-
-function blobEmBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Não foi possível ler o áudio."));
-    reader.onload = () => {
-      if (typeof reader.result !== "string") {
-        reject(new Error("Não foi possível ler o áudio."));
-        return;
+const codigoAudioWorklet = `
+class ClinAiPcmProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.ratio = sampleRate / 16000;
+    this.position = 0;
+    this.frame = new Int16Array(320);
+    this.framePosition = 0;
+  }
+  process(inputs) {
+    const channels = inputs[0];
+    if (!channels || !channels.length) return true;
+    const length = channels[0].length;
+    while (this.position < length) {
+      const index = Math.floor(this.position);
+      const next = Math.min(index + 1, length - 1);
+      let sample = 0;
+      for (const channel of channels) {
+        sample += channel[index] + (channel[next] - channel[index]) * (this.position - index);
       }
-      resolve(reader.result.split(",", 2)[1] || "");
-    };
-    reader.readAsDataURL(blob);
-  });
+      sample /= channels.length;
+      sample = Math.max(-1, Math.min(1, sample));
+      this.frame[this.framePosition++] = sample < 0 ? sample * 32768 : sample * 32767;
+      this.position += this.ratio;
+      if (this.framePosition === this.frame.length) {
+        const frame = this.frame;
+        this.port.postMessage(frame.buffer, [frame.buffer]);
+        this.frame = new Int16Array(320);
+        this.framePosition = 0;
+      }
+    }
+    this.position -= length;
+    return true;
+  }
+}
+registerProcessor("clinai-pcm-processor", ClinAiPcmProcessor);
+`;
+
+function juntarTrechos(anterior: string, proximo: string) {
+  const parte = proximo.trim();
+  if (!parte) return anterior;
+  if (!anterior) return parte;
+  return `${anterior}${/^[.,!?;:]/.test(parte) ? "" : " "}${parte}`;
 }
 
 function textoUrgencia(assessment: TriageAssessment) {
@@ -113,32 +146,53 @@ export function Triage() {
       symptoms: [],
     },
   );
-  const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [recording, setRecording] = useState(false);
+  const [startingTranscription, setStartingTranscription] = useState(false);
+  const [finishingTranscription, setFinishingTranscription] = useState(false);
   const [audioError, setAudioError] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState("");
   const [assessment, setAssessment] = useState<TriageAssessment>();
   const [specialties, setSpecialties] = useState<string[]>([]);
-  const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<BlobPart[]>([]);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const audioSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const audioWorkletRef = useRef<AudioWorkletNode | null>(null);
+  const audioSocketRef = useRef<WebSocket | null>(null);
   const timerRef = useRef<number | undefined>(undefined);
   const mountedRef = useRef(true);
+  const recordingRef = useRef(false);
+  const startingRef = useRef(false);
+  const transcriptionCompleteRef = useRef(false);
+  const finalTranscriptRef = useRef("");
+  const autoComplaintRef = useRef(
+    report?.audioTranscript && report.complaint === report.audioTranscript
+      ? report.audioTranscript
+      : "",
+  );
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       if (timerRef.current) window.clearTimeout(timerRef.current);
-      const recorder = recorderRef.current;
-      if (recorder && recorder.state !== "inactive") recorder.stop();
+      recordingRef.current = false;
+      audioWorkletRef.current?.disconnect();
+      audioSourceRef.current?.disconnect();
       streamRef.current?.getTracks().forEach((track) => track.stop());
+      if (audioContextRef.current && audioContextRef.current.state !== "closed") {
+        void audioContextRef.current.close();
+      }
+      audioSocketRef.current?.close();
     };
   }, []);
 
-  const update = (key: keyof Report, value: string | number) =>
+  const update = (key: keyof Report, value: string | number) => {
+    if (key === "complaint" && value !== autoComplaintRef.current) {
+      autoComplaintRef.current = "";
+    }
     setData((current) => ({ ...current, [key]: value }));
+  };
 
   const alternarSintoma = (sintoma: string) => {
     setData((current) => {
@@ -152,10 +206,37 @@ export function Triage() {
     });
   };
 
-  const encerrarGravacao = () => {
+  const liberarMicrofone = () => {
     if (timerRef.current) window.clearTimeout(timerRef.current);
-    const recorder = recorderRef.current;
-    if (recorder && recorder.state !== "inactive") recorder.stop();
+    recordingRef.current = false;
+    audioWorkletRef.current?.disconnect();
+    audioWorkletRef.current = null;
+    audioSourceRef.current?.disconnect();
+    audioSourceRef.current = null;
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    const context = audioContextRef.current;
+    audioContextRef.current = null;
+    if (context && context.state !== "closed") void context.close();
+  };
+
+  const encerrarGravacao = () => {
+    if (!recordingRef.current) return;
+    liberarMicrofone();
+    setRecording(false);
+    setFinishingTranscription(true);
+    const socket = audioSocketRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      setFinishingTranscription(false);
+      setAudioError("A conexão com a transcrição foi encerrada. Confira o texto reconhecido ou tente gravar novamente.");
+      return;
+    }
+    try {
+      socket.send(JSON.stringify({ type: "stop" }));
+    } catch {
+      setFinishingTranscription(false);
+      setAudioError("A transcrição foi interrompida. Confira o texto reconhecido ou tente gravar novamente.");
+    }
   };
 
   const alternarGravacao = async () => {
@@ -163,8 +244,13 @@ export function Triage() {
       encerrarGravacao();
       return;
     }
+    if (startingTranscription || finishingTranscription) return;
     setAudioError("");
-    setAudioBlob(null);
+    setStartingTranscription(true);
+    startingRef.current = true;
+    transcriptionCompleteRef.current = false;
+    finalTranscriptRef.current = "";
+    autoComplaintRef.current = "";
     setData((current) => ({
       ...current,
       audioTranscript: undefined,
@@ -172,59 +258,145 @@ export function Triage() {
         ? { complaint: "" }
         : {}),
     }));
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setAudioError("Este navegador não permite gravar áudio. Você ainda pode escrever seu relato.");
+    if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext || typeof AudioWorkletNode === "undefined") {
+      setStartingTranscription(false);
+      startingRef.current = false;
+      setAudioError("Este navegador não oferece transcrição ao vivo. Você ainda pode escrever seu relato.");
       return;
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      chunksRef.current = [];
-      const mimeTypes = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
-      const mimeType = mimeTypes.find((type) => MediaRecorder.isTypeSupported(type));
-      const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType })
-        : new MediaRecorder(stream);
-      recorderRef.current = recorder;
-      recorder.ondataavailable = (event) => {
-        if (event.data.size) chunksRef.current.push(event.data);
-      };
-      recorder.onerror = () => {
-        stream.getTracks().forEach((track) => track.stop());
-        if (mountedRef.current) {
-          setRecording(false);
-          setAudioError("Não foi possível concluir a gravação. Tente novamente ou escreva seu relato.");
-        }
-      };
-      recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
-        stream.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
-        if (!mountedRef.current) return;
+
+    let socket: WebSocket | undefined;
+    let finalizado = false;
+    const concluir = (erro?: string) => {
+      if (finalizado) return;
+      finalizado = true;
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+      liberarMicrofone();
+      startingRef.current = false;
+      if (mountedRef.current) {
+        setStartingTranscription(false);
         setRecording(false);
-        if (blob.size > tamanhoMaximoAudio) {
-          setAudioError("O áudio ficou maior que 4 MB. Grave um trecho mais curto.");
-          return;
+        setFinishingTranscription(false);
+        if (erro) setAudioError(erro);
+      }
+      if (audioSocketRef.current === socket) audioSocketRef.current = null;
+      if (socket?.readyState === WebSocket.OPEN && erro) socket.close();
+    };
+
+    try {
+      const context = new AudioContext();
+      audioContextRef.current = context;
+      const resumed = context.resume();
+      void resumed.catch(() => undefined);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      streamRef.current = stream;
+      const ticket = await criarTicketTranscricao();
+      if (!mountedRef.current) return;
+      const moduleUrl = URL.createObjectURL(new Blob([codigoAudioWorklet], { type: "text/javascript" }));
+      try {
+        await context.audioWorklet.addModule(moduleUrl);
+      } finally {
+        URL.revokeObjectURL(moduleUrl);
+      }
+      await resumed;
+      const source = context.createMediaStreamSource(stream);
+      audioSourceRef.current = source;
+      const worklet = new AudioWorkletNode(context, "clinai-pcm-processor", {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
+      });
+      audioWorkletRef.current = worklet;
+      const silencio = context.createGain();
+      silencio.gain.value = 0;
+      worklet.connect(silencio).connect(context.destination);
+      worklet.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+        const activeSocket = audioSocketRef.current;
+        if (recordingRef.current && activeSocket?.readyState === WebSocket.OPEN) {
+          activeSocket.send(event.data);
         }
-        if (!blob.size) {
-          setAudioError("Não recebemos áudio. Tente gravar novamente ou escreva seu relato.");
-          return;
-        }
-        setAudioBlob(blob);
-        setAudioError("");
       };
-      recorder.start();
-      setRecording(true);
-      timerRef.current = window.setTimeout(encerrarGravacao, 60_000);
+
+      socket = new WebSocket(enderecoWebSocketTranscricao());
+      audioSocketRef.current = socket;
+      timerRef.current = window.setTimeout(() => {
+        concluir("O serviço de transcrição demorou para iniciar. Tente novamente ou escreva seu relato.");
+      }, 45000);
+      socket.onopen = () => socket?.send(JSON.stringify({ ticket: ticket.ticket }));
+      socket.onmessage = (event) => {
+        let message: { type?: string; text?: string; final?: boolean; message?: string };
+        try {
+          message = JSON.parse(String(event.data));
+        } catch {
+          concluir("O serviço retornou uma resposta inválida. Tente gravar novamente.");
+          return;
+        }
+        if (message.type === "ready") {
+          if (timerRef.current) window.clearTimeout(timerRef.current);
+          startingRef.current = false;
+          recordingRef.current = true;
+          if (mountedRef.current) {
+            setStartingTranscription(false);
+            setRecording(true);
+          }
+          try {
+            source.connect(worklet);
+          } catch {
+            concluir("Não foi possível iniciar a captura de áudio. Confira o microfone ou escreva seu relato.");
+            return;
+          }
+          timerRef.current = window.setTimeout(encerrarGravacao, 60000);
+          return;
+        }
+        if (message.type === "transcript" && message.text) {
+          if (message.final) finalTranscriptRef.current = juntarTrechos(finalTranscriptRef.current, message.text);
+          const transcript = message.final
+            ? finalTranscriptRef.current
+            : juntarTrechos(finalTranscriptRef.current, message.text);
+          if (mountedRef.current) {
+            setData((current) => {
+              const atualizarQueixa = !current.complaint.trim() || current.complaint === autoComplaintRef.current;
+              if (atualizarQueixa) autoComplaintRef.current = transcript;
+              return {
+                ...current,
+                audioTranscript: transcript,
+                ...(atualizarQueixa ? { complaint: transcript } : {}),
+              };
+            });
+          }
+          return;
+        }
+        if (message.type === "complete") {
+          transcriptionCompleteRef.current = true;
+          concluir();
+          return;
+        }
+        if (message.type === "error") {
+          concluir(message.message || "A transcrição foi interrompida. Você ainda pode escrever seu relato.");
+        }
+      };
+      socket.onerror = () => concluir("Não foi possível conectar ao serviço de transcrição. Você ainda pode escrever seu relato.");
+      socket.onclose = () => {
+        if (!transcriptionCompleteRef.current && !finalizado) {
+          concluir("A conexão com a transcrição foi encerrada. Confira o texto reconhecido ou tente novamente.");
+        }
+      };
     } catch {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-      setAudioError("Não foi possível acessar o microfone. Confira a permissão do navegador ou escreva seu relato.");
+      concluir("Não foi possível iniciar a transcrição. Confira a permissão do microfone ou escreva seu relato.");
     }
   };
 
   const enviar = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (recordingRef.current || startingRef.current || finishingTranscription) {
+      setAudioError("Encerre a transcrição antes de continuar.");
+      setStep(2);
+      return;
+    }
     if (step !== 4) {
       setStep(step + 1);
       return;
@@ -237,21 +409,10 @@ export function Triage() {
         profissionais.map((doctor) => doctor.specialty.trim()).filter(Boolean),
       )];
       setSpecialties(listaEspecialidades);
-      const audio = audioBlob
-        && !data.audioTranscript?.trim()
-        ? {
-            mimeType: (() => {
-              const mimeType = audioBlob.type.split(";")[0].toLowerCase();
-              return mimeType === "audio/mp4" ? "audio/m4a" : mimeType || "audio/webm";
-            })(),
-            data: await blobEmBase64(audioBlob),
-          }
-        : undefined;
       const resultado = await analisarPreTriagem({
         report: data,
         health: profile?.health,
         specialties: listaEspecialidades,
-        audio,
       });
       const transcricao = resultado.transcription.trim();
       const reportAtualizado: Report = {
@@ -286,6 +447,7 @@ export function Triage() {
     ? `/medicos?especialidade=${encodeURIComponent(assessment.specialty)}`
     : "/medicos";
   const orientarEmergencia = assessment?.callAmbulance || assessment?.urgency === "emergency";
+  const temRelato = data.complaint.trim().length >= 5 || Boolean(data.audioTranscript?.trim());
 
   return (
     <Page
@@ -378,8 +540,8 @@ export function Triage() {
                       <label className="field">
                         <span>Descreva o principal incômodo</span>
                         <textarea
-                          required={!audioBlob}
-                          minLength={audioBlob ? undefined : 5}
+                          required={!temRelato}
+                          minLength={temRelato ? undefined : 5}
                           rows={3}
                           value={data.complaint}
                           onChange={(e) => update("complaint", e.target.value)}
@@ -394,34 +556,39 @@ export function Triage() {
                             value={data.audioTranscript}
                             onChange={(e) => {
                               const value = e.target.value;
+                              const transcricaoAutomaticaAnterior = autoComplaintRef.current;
                               setData((current) => ({
                                 ...current,
                                 audioTranscript: value,
-                                ...(current.complaint === current.audioTranscript
+                                ...(current.complaint === transcricaoAutomaticaAnterior
                                   ? { complaint: value }
                                   : {}),
                               }));
+                              if (transcricaoAutomaticaAnterior) autoComplaintRef.current = value;
                             }}
                           />
                         </label>
                       )}
                       <div className="audio-control">
-                        <Button secondary onClick={alternarGravacao}>
-                          {recording ? <Square size={17} /> : <Mic size={18} />}
-                          {recording ? "Encerrar gravação" : audioBlob ? "Gravar novamente" : "Gravar relato"}
+                        <Button secondary onClick={alternarGravacao} disabled={startingTranscription || finishingTranscription}>
+                          {startingTranscription || finishingTranscription
+                            ? <LoaderCircle className="spin" size={18} />
+                            : recording
+                              ? <Square size={17} />
+                              : <Mic size={18} />}
+                          {startingTranscription
+                            ? "Conectando à transcrição…"
+                            : finishingTranscription
+                              ? "Finalizando texto…"
+                              : recording
+                                ? "Encerrar gravação"
+                                : data.audioTranscript
+                                  ? "Gravar novamente"
+                                  : "Gravar relato"}
                         </Button>
                         <span>
-                          {recording
-                            ? "Gravando… limite de 60 segundos"
-                            : audioBlob
-                              ? "Áudio pronto para análise"
-                              : "O áudio será enviado somente se você autorizar a análise."}
+                          {recording ? "Transcrição ao vivo • limite de 60 segundos" : "O áudio é transmitido ao Gemini (Google) para transcrição. O ClinAi envia apenas o texto transcrito para análise e não salva o áudio bruto."}
                         </span>
-                        {audioBlob && !recording && (
-                          <Button secondary onClick={() => setAudioBlob(null)}>
-                            Remover áudio
-                          </Button>
-                        )}
                       </div>
                       {audioError && <p className="error-message" role="alert">{audioError}</p>}
                     </div>
@@ -429,13 +596,13 @@ export function Triage() {
                   <div className="triage-details-grid">
                     <Field
                       label="Quando começou?"
-                      required={!audioBlob}
+                      required={!data.audioTranscript?.trim()}
                       value={data.onset}
                       onChange={(e) => update("onset", e.target.value)}
                     />
                     <Field
                       label="Onde sente o incômodo?"
-                      required={!audioBlob}
+                      required={!data.audioTranscript?.trim()}
                       value={data.location}
                       onChange={(e) => update("location", e.target.value)}
                     />
@@ -500,10 +667,11 @@ export function Triage() {
                   <p>Confira antes de compartilhar com o profissional.</p>
                   <div className="notice">
                     <p>
-                      Seu relato e as informações de saúde serão processados
-                      para sugerir um próximo passo e uma especialidade. O áudio
-                      não é salvo pelo ClinAi. A resposta é uma sugestão, não um
-                      diagnóstico nem substitui avaliação profissional.
+                      O áudio é transmitido ao Gemini (Google) para transcrição
+                      em tempo real. Para a análise, o ClinAi envia somente o
+                      texto transcrito, suas respostas e o histórico de saúde;
+                      o áudio bruto não é salvo pelo ClinAi. A resposta é uma
+                      sugestão, não um diagnóstico nem substitui avaliação profissional.
                     </p>
                   </div>
                   {analysisError && (
@@ -583,7 +751,7 @@ export function Triage() {
                 </>
               )}
               {step < 4 && (
-                <Button type="submit">
+                <Button type="submit" disabled={recording || startingTranscription || finishingTranscription}>
                   {step === 0
                     ? "Confirmar histórico e continuar"
                     : step === 1
@@ -592,7 +760,7 @@ export function Triage() {
                 </Button>
               )}
               {step > 0 && step < 4 && (
-                <Button secondary onClick={() => setStep(step - 1)}>
+                <Button secondary disabled={recording || startingTranscription || finishingTranscription} onClick={() => setStep(step - 1)}>
                   Voltar à etapa anterior
                 </Button>
               )}
@@ -603,3 +771,4 @@ export function Triage() {
     </Page>
   );
 }
+
