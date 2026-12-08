@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   LoaderCircle,
   Mic,
-  Sparkles,
   Square,
 } from "lucide-react";
 import {
@@ -117,7 +116,6 @@ export function Triage() {
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [recording, setRecording] = useState(false);
   const [audioError, setAudioError] = useState("");
-  const [consent, setConsent] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState("");
   const [assessment, setAssessment] = useState<TriageAssessment>();
@@ -225,19 +223,12 @@ export function Triage() {
     }
   };
 
-  const continuarSemIA = () => {
-    setAssessment(undefined);
-    setReport(data);
-    setStep(5);
-  };
-
   const enviar = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (step !== 4) {
       setStep(step + 1);
       return;
     }
-    if (!consent) return;
     setAnalysisError("");
     setAnalyzing(true);
     try {
@@ -507,25 +498,13 @@ export function Triage() {
                 <>
                   <ReportSummary report={data} />
                   <p>Confira antes de compartilhar com o profissional.</p>
-                  <div className="notice ai-consent">
-                    <Sparkles size={20} />
-                    <div>
-                      <strong>Análise de apoio com Gemini</strong>
-                      <p>
-                        Para analisar, o relato, o histórico de saúde e, se houver,
-                        o áudio serão enviados ao Gemini (Google). O áudio não é
-                        salvo pelo ClinAi. A resposta é uma sugestão, não um
-                        diagnóstico nem substitui avaliação profissional.
-                      </p>
-                      <label className="consent-option">
-                        <input
-                          type="checkbox"
-                          checked={consent}
-                          onChange={(e) => setConsent(e.target.checked)}
-                        />
-                        <span>Autorizo o envio dessas informações para esta análise.</span>
-                      </label>
-                    </div>
+                  <div className="notice">
+                    <p>
+                      Seu relato e as informações de saúde serão processados
+                      para sugerir um próximo passo e uma especialidade. O áudio
+                      não é salvo pelo ClinAi. A resposta é uma sugestão, não um
+                      diagnóstico nem substitui avaliação profissional.
+                    </p>
                   </div>
                   {analysisError && (
                     <p className="error-message" role="alert">{analysisError}</p>
@@ -533,15 +512,12 @@ export function Triage() {
                   <Button secondary onClick={() => setStep(2)}>
                     Editar respostas
                   </Button>
-                  <Button type="submit" disabled={!consent || analyzing}>
+                  <Button type="submit" disabled={analyzing}>
                     {analyzing ? (
-                      <><LoaderCircle className="spin" size={18} /> Analisando relato…</>
+                      <><LoaderCircle className="spin" size={18} /> Preparando orientação…</>
                     ) : (
-                      "Analisar com IA"
+                      "Continuar"
                     )}
-                  </Button>
-                  <Button secondary onClick={continuarSemIA} disabled={analyzing}>
-                    Continuar sem análise de IA
                   </Button>
                 </>
               )}
@@ -552,7 +528,7 @@ export function Triage() {
                       <CheckCircle2 className="success-icon" />
                       <h2>Pré-triagem concluída</h2>
                       <div className={`triage-assessment ${orientarEmergencia ? "critical" : ""}`}>
-                        <p><strong>O que a IA entendeu:</strong> {assessment.summary}</p>
+                        <p><strong>Resumo do relato:</strong> {assessment.summary}</p>
                         <p><strong>Próximo passo sugerido:</strong> {textoUrgencia(assessment)}</p>
                         {assessment.reason && <p><strong>Motivo:</strong> {assessment.reason}</p>}
                         {assessment.specialty && (

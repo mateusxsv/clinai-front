@@ -336,8 +336,7 @@ form .button + .button {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
-.symptom-option,
-.consent-option {
+.symptom-option {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -349,8 +348,7 @@ form .button + .button {
   font-size: 0.85rem;
   cursor: pointer;
 }
-.symptom-option input,
-.consent-option input {
+.symptom-option input {
   width: 20px;
   height: 20px;
   min-height: 20px;
@@ -383,28 +381,6 @@ form .button + .button {
   background: #fff1ef;
   border-radius: 8px;
   padding: 10px 12px;
-}
-.ai-consent {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-.ai-consent > svg {
-  flex: 0 0 auto;
-  margin-top: 2px;
-  color: var(--brand);
-}
-.ai-consent p {
-  margin: 6px 0 12px;
-  font-size: 0.88rem;
-}
-.consent-option {
-  align-items: flex-start;
-  min-height: auto;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  line-height: 1.45;
 }
 .triage-assessment {
   display: grid;
