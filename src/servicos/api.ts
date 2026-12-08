@@ -2,7 +2,10 @@
 import type {
   ClinAiService,
   Doctor, 
-  Availability
+  Availability,
+  Health,
+  Report,
+  TriageAssessment,
 } from "../dominio/tipos";
 
 // teste
@@ -64,10 +67,11 @@ export async function request<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  timeoutMs = 15000,
 ): Promise<T> {
   const base = enderecoApi();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${base}${path}`, {
       method,
@@ -259,3 +263,12 @@ export const httpService: ClinAiService = {
   },
 };
 export const service = httpService;
+
+export async function analisarPreTriagem(input: {
+  report: Report;
+  health?: Health;
+  specialties: string[];
+  audio?: { mimeType: string; data: string };
+}): Promise<TriageAssessment> {
+  return await request<TriageAssessment>("/ai/pre-triagem", "POST", input, 60000);
+}

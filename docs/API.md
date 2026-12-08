@@ -4,15 +4,14 @@ Referência conferida: `mateusxsv/clinai`, commit `170674b0cbc31a573772d7d71f789
 
 ## Contrato implementado no frontend
 
-`VITE_API_BASE_URL` aponta para a raiz do Express, sem `/api`. A única operação de dados liberada nesta revisão é `GET /medicos`.
+`VITE_API_BASE_URL` aponta para a raiz `/api` do Express. Em produção, a Vercel encaminha `/api/*` ao backend no Render.
 
-| Resposta do backend | Representação interna |
-| ------------------- | --------------------- |
-| `_id`               | `id`                  |
-| `nome`              | `name`                |
-| `especialidade`     | `specialty`           |
-| `clinica`           | `clinic`              |
-| `foto` (URL HTTPS)  | `image`               |
+| Endpoint do backend | Uso |
+| ------------------- | --- |
+| `GET /api/doctors` | Catálogo público de profissionais |
+| `POST /api/ai/pre-triagem` | Análise autenticada com Gemini |
+
+O catálogo mapeia `_id`, `nome`, `especialidade`, `clinica` e `foto` para o tipo interno `Doctor`.
 
 Notas, avaliações, valores e convênios não existem no modelo atual: não são preenchidos com dados fictícios. Uma lista vazia permanece vazia; erros não acionam um adaptador local. Mensagens de erro aceitam o campo `mensagem` usado pelo servidor.
 
@@ -20,12 +19,37 @@ As requisições têm timeout de 15 segundos. O catálogo público não envia co
 
 ## Rotas existentes no backend
 
-| Recurso      | Rotas                                | Integração nesta revisão                               |
-| ------------ | ------------------------------------ | ------------------------------------------------------ |
-| Médicos      | `/medicos`, `/medicos/:id`           | Leitura do catálogo                                    |
-| Pacientes    | `/pacientes`, `/pacientes/:id`       | Bloqueada: falta identidade e autorização              |
-| Pré-triagens | `/pre-triagens`, `/pre-triagens/:id` | Bloqueada: falta identidade e autorização              |
-| Consultas    | `/consultas`, `/consultas/:id`       | Bloqueada: falta agenda, autorização e reserva atômica |
+| Recurso      | Rotas                                      | Integração nesta revisão |
+| ------------ | ------------------------------------------ | ------------------------ |
+| Médicos      | `/api/doctors`, `/api/doctors/:id`         | Leitura do catálogo |
+| Pacientes    | `/api/patients`, `/api/patients/:id`       | Sessão autenticada |
+| Pré-triagens | `/api/triages`, `/api/triages/:id`         | Rotas existentes |
+| Consultas    | `/api/appointments`, `/api/appointments/:id` | Agendamento |
+| Análise IA   | `/api/ai/pre-triagem`                      | POST autenticado; Gemini analisa sem persistir o relato |
+
+## Análise de pré-triagem com Gemini
+
+O frontend envia o relato, os sintomas selecionados, o histórico relevante e, se
+o paciente gravar e autorizar, um áudio curto para `POST /api/ai/pre-triagem`.
+O backend mantém `GEMINI_API_KEY` no servidor, encaminha a entrada ao Gemini
+Interactions API com `store: false` e retorna uma sugestão estruturada de
+especialidade e próximo passo. O resultado não é salvo pela rota; o relato
+normal só acompanha um agendamento conforme o fluxo existente.
+
+O retorno contém `summary`, `transcription`, `specialty`, `urgency`,
+`callAmbulance` e `reason`. `urgency` pode ser `emergency`, `same_day`, `routine`
+ou `uncertain`; `specialty` é limitada às especialidades disponíveis no catálogo
+quando ele está acessível. O modelo não fornece diagnóstico ou nomes de doenças.
+
+Configure `GEMINI_API_KEY` no ambiente do backend (por exemplo, Render) e, se
+necessário, `GEMINI_MODEL` para escolher outro modelo compatível. Nunca use uma
+variável `VITE_*` para a chave. A tela pede consentimento antes de enviar dados
+de saúde ao Google. A resposta é uma sugestão automatizada, não um diagnóstico
+nem uma decisão clínica.
+
+Antes de usar dados reais, confirme os termos de tratamento de dados do projeto
+Google e as obrigações de privacidade aplicáveis. A modalidade gratuita do
+Gemini pode usar entradas para melhorar os produtos do Google.
 
 Os recursos possuem POST, GET, GET por ID, PUT e DELETE. Não são equivalentes aos endpoints em inglês propostos nas versões anteriores deste documento.
 
