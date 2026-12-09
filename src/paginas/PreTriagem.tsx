@@ -743,13 +743,13 @@ export function Triage() {
                       }}>
                         Revisar respostas
                       </Button>
-                      {!orientarEmergencia && (
-                        <Forward to={destinoMedicos}>
-                          {assessment.urgency === "same_day"
+                      <Forward to={destinoMedicos}>
+                        {orientarEmergencia
+                          ? "Mesmo assim, escolher um médico"
+                          : assessment.urgency === "same_day"
                             ? "Ver profissionais sugeridos"
                             : "Encontrar atendimento"}
-                        </Forward>
-                      )}
+                      </Forward>
                     </>
                   ) : (
                     <>
