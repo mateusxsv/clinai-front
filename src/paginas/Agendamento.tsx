@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   CalendarDays,
@@ -22,6 +22,7 @@ import {
 } from "../componentes/interface";
 import { service, recursos } from "../servicos/api";
 import { useApp } from "../estado";
+import { especialidades } from "../dominio/especialidades";
 import type { Appointment, Doctor, Availability } from "../dominio/tipos";
 export const dateLabel = (date: string) =>
   new Date(date + "T12:00:00").toLocaleDateString("pt-BR", {
@@ -181,6 +182,7 @@ export function Doctors() {
             options={[
               "Todas",
               ...new Set([
+                ...especialidades.map(([nome]) => nome),
                 ...list.map((d) => d.specialty),
                 ...(specialty !== "Todas" ? [specialty] : []),
               ]),
@@ -290,19 +292,10 @@ export function Doctors() {
 }
 export function Book() {
   const { id } = useParams();
-  return <FormularioAgendamento key={id} id={id!} />;
-}
-function FormularioAgendamento({ id }: { id: string }) {
+
   const { profile, report, setReport } = useApp();
   const [doctor, setDoctor] = useState<Doctor>();
   const [loaded, setLoaded] = useState(false);
-  const [doctorError, setDoctorError] = useState("");
-  const [retryDoctor, setRetryDoctor] = useState(0);
-  const enviando = useRef(false);
-  const [dates] = useState(nextDates);
-  const [daySlots, setDaySlots] = useState<Record<string, number | "error">>(
-    {},
-  );
   const [slots, setSlots] = useState<string[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(true);
   const [slotsError, setSlotsError] = useState("");
@@ -314,32 +307,14 @@ function FormularioAgendamento({ id }: { id: string }) {
   const [done, setDone] = useState<Appointment>();
   const { busy, error, run } = useAction();
   useEffect(() => {
-    let current = true;
-    setLoaded(false);
-    setDoctorError("");
-    service
-      .getDoctors()
-      .then((doctors) => {
-        if (!current) return;
-        const found = doctors.find((d) => d.id === id);
-        setDoctor(found);
-        setPlan(found?.plans[0] || "Particular");
-      })
-      .catch((e) => {
-        if (current)
-          setDoctorError(
-            e instanceof Error
-              ? e.message
-              : "Não foi possível carregar o profissional.",
-          );
-      })
-      .finally(() => {
-        if (current) setLoaded(true);
-      });
-    return () => {
-      current = false;
-    };
-  }, [id, retryDoctor]);
+    void run(async () => {
+      const doctors = await service.getDoctors();
+      const found = doctors.find((d) => d.id === id);
+      setDoctor(found);
+      setPlan(found?.plans[0] || "Particular");
+      setLoaded(true);
+    });
+  }, [id]);
   useEffect(() => {
     let current = true;
     setSlotsLoading(true);
@@ -349,10 +324,7 @@ function FormularioAgendamento({ id }: { id: string }) {
     service
       .getSlots(id!, date)
       .then((value) => {
-        if (current) {
-          setSlots(value);
-          setDaySlots((v) => ({ ...v, [date]: value.length }));
-        }
+        if (current) setSlots(value);
       })
       .catch((e) => {
         if (current)
@@ -369,55 +341,21 @@ function FormularioAgendamento({ id }: { id: string }) {
       current = false;
     };
   }, [id, date, refreshSlots]);
-  useEffect(() => {
-    let current = true;
-    setDaySlots({});
-    // Limita requisições simultâneas para não sobrecarregar a API.
-    const pending = dates.filter((d) => d !== date);
-    const worker = async () => {
-      while (current && pending.length) {
-        const day = pending.shift()!;
-        try {
-          const values = await service.getSlots(id, day);
-          if (current) setDaySlots((v) => ({ ...v, [day]: values.length }));
-        } catch {
-          if (current) setDaySlots((v) => ({ ...v, [day]: "error" }));
-        }
-      }
-    };
-    void Promise.all([worker(), worker(), worker()]);
-    return () => {
-      current = false;
-    };
-  }, [id, dates, refreshSlots]);
   if (!doctor)
     return (
       <Page
         title={
-          doctorError
-            ? "Não foi possível carregar o profissional"
-            : loaded
-              ? "Profissional não encontrado"
-              : "Carregando profissional…"
+          loaded ? "Profissional não encontrado" : "Carregando profissional…"
         }
         back="/medicos"
       >
-        <ErrorMessage message={doctorError} />
-        {doctorError && (
-          <Button onClick={() => setRetryDoctor((v) => v + 1)}>
-            Tentar novamente
-          </Button>
-        )}
+        <ErrorMessage message={error} />
         <Forward to="/medicos">Ver profissionais</Forward>
       </Page>
     );
   const reserved = (t: string) => !slots.includes(t);
-  const submit = () => {
-    if (enviando.current) return;
-    enviando.current = true;
-    return run(async () => {
-      if (!time || slotsLoading || slotsError || !slots.includes(time))
-        throw new Error("Selecione um horário disponível.");
+  const submit = () =>
+    run(async () => {
       let appointment: Appointment;
       try {
         appointment = await service.book({
@@ -436,10 +374,7 @@ function FormularioAgendamento({ id }: { id: string }) {
       }
       setDone(appointment);
       setReport(undefined);
-    }).finally(() => {
-      enviando.current = false;
     });
-  };
   return (
     <Page
       title={
@@ -535,10 +470,7 @@ function FormularioAgendamento({ id }: { id: string }) {
                   </div>
                 </dl>
                 <ErrorMessage message={error} />
-                <Button
-                  disabled={busy || slotsLoading || !time || reserved(time)}
-                  onClick={() => void submit()}
-                >
+                <Button disabled={busy} onClick={() => void submit()}>
                   {busy ? "Reservando…" : "Confirmar agendamento"}
                 </Button>
                 <Button
@@ -559,12 +491,12 @@ function FormularioAgendamento({ id }: { id: string }) {
                   role="group"
                   aria-label="Dias disponíveis"
                 >
-                  {dates.map((d) => (
+                  {nextDates().map((d) => (
                     <button
                       key={d}
-                      aria-label={`${dateLabel(d)}${daySlots[d] === 0 ? ", Indisponível" : typeof daySlots[d] === "number" ? `, ${daySlots[d]} horários disponíveis` : ""}`}
+                      aria-label={dateLabel(d)}
                       aria-pressed={date === d}
-                      className={`${date === d ? "selected" : ""} ${daySlots[d] === 0 ? "date-unavailable" : daySlots[d] === 2 ? "date-limited" : ""}`}
+                      className={date === d ? "selected" : ""}
                       onClick={() => {
                         setDate(d);
                         setTime("");
@@ -576,15 +508,6 @@ function FormularioAgendamento({ id }: { id: string }) {
                         })}
                       </small>
                       <strong>{d.slice(-2)}</strong>
-                      <span className="date-status">
-                        {daySlots[d] === 0
-                          ? "Indisponível"
-                          : typeof daySlots[d] === "number"
-                            ? `${daySlots[d]} horários`
-                            : daySlots[d] === "error"
-                              ? "Verificar"
-                              : "Consultando…"}
-                      </span>
                       <small>
                         {new Date(d + "T12:00:00").toLocaleDateString("pt-BR", {
                           month: "short",
@@ -633,7 +556,7 @@ function FormularioAgendamento({ id }: { id: string }) {
                   label="Forma de atendimento"
                   value={plan}
                   onChange={setPlan}
-                  options={doctor.plans.length ? doctor.plans : ["Particular"]}
+                  options={doctor.plans}
                 />
                 <ErrorMessage message={error} />
                 <div className="booking-action">
@@ -643,9 +566,7 @@ function FormularioAgendamento({ id }: { id: string }) {
                       : "Selecione um horário para continuar"}
                   </p>
                   <Button
-                    disabled={
-                      slotsLoading || !!slotsError || !time || reserved(time)
-                    }
+                    disabled={!time || reserved(time)}
                     onClick={() => setConfirm(true)}
                   >
                     Continuar com o agendamento
@@ -668,17 +589,13 @@ export function Appointments() {
   const [loading, setLoading] = useState(true);
   const { busy, error, run } = useAction();
   const load = async () => {
-    setLoading(true);
-    try {
-      const [a, d] = await Promise.all([
-        service.getAppointments(),
-        service.getDoctors(),
-      ]);
-      setList(a);
-      setDoctors(d);
-    } finally {
-      setLoading(false);
-    }
+    const [a, d] = await Promise.all([
+      service.getAppointments(),
+      service.getDoctors(),
+    ]);
+    setList(a);
+    setDoctors(d);
+    setLoading(false);
   };
   useEffect(() => {
     void run(load);

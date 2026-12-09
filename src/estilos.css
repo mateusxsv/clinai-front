@@ -320,102 +320,6 @@ form {
 form .button + .button {
   margin-top: 0;
 }
-.symptom-picker {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-}
-.symptom-picker legend {
-  font-size: 0.85rem;
-  font-weight: 600;
-  margin-bottom: 10px;
-}
-.symptom-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.symptom-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 46px;
-  padding: 9px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--paper);
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-.symptom-option input {
-  width: 20px;
-  height: 20px;
-  min-height: 20px;
-  flex: 0 0 auto;
-  margin: 0;
-  accent-color: var(--brand);
-}
-.symptom-option:has(input:checked) {
-  border-color: var(--brand);
-  box-shadow: 0 0 0 1px var(--brand);
-}
-.audio-control {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.audio-control .button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-.audio-control > span {
-  color: var(--muted);
-  font-size: 0.82rem;
-}
-.error-message {
-  color: #a12e28;
-  background: #fff1ef;
-  border-radius: 8px;
-  padding: 10px 12px;
-}
-.triage-assessment {
-  display: grid;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #f2f8f5;
-}
-.triage-assessment p {
-  margin: 0;
-}
-.triage-assessment.critical {
-  border-color: #e1a39c;
-  background: #fff1ef;
-}
-.transcription {
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-.transcription p {
-  margin: 8px 0;
-}
-.transcription small {
-  color: var(--muted);
-}
-.emergency-call {
-  text-align: center;
-}
-.spin {
-  animation: spin 1s linear infinite;
-}
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
 .text-link {
   color: var(--brand);
   font-size: 0.85rem;
@@ -1983,8 +1887,6 @@ p,
 }
 [data-theme="dark"] .triage-card,
 [data-theme="dark"] .notice,
-[data-theme="dark"] .symptom-option,
-[data-theme="dark"] .triage-assessment,
 [data-theme="dark"] .details,
 [data-theme="dark"] .date-tile,
 [data-theme="dark"] .tags span,
@@ -2012,15 +1914,10 @@ p,
   background: #1b4539;
 }
 [data-theme="dark"] .error,
-[data-theme="dark"] .error-message,
 [data-theme="dark"] .warning,
 [data-theme="dark"] .cancelled {
   background: #422b2c;
   color: #ffc1b7;
-}
-[data-theme="dark"] .triage-assessment.critical {
-  background: #422b2c;
-  border-color: #8a4b47;
 }
 [data-theme="dark"] .danger-link {
   color: #ffc1b7;
@@ -2041,16 +1938,6 @@ p,
   .theme-options button {
     padding-inline: 5px;
     font-size: 0.875rem;
-  }
-}
-@media (max-width: 520px) {
-  .symptom-options {
-    grid-template-columns: 1fr;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .spin {
-    animation: none;
   }
 }
 .upcoming-card {
@@ -2178,7 +2065,7 @@ p,
 /* Preferências centralizadas, com alvos confortáveis no celular. */
 .settings-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(240px, 0.85fr) minmax(0, 1.4fr);
   gap: 24px;
   align-items: start;
 }
@@ -2261,8 +2148,10 @@ p,
 .settings-link[aria-current="page"] {
   background: rgba(128, 128, 128, 0.15);
 }
+.sidebar-bottom .settings-link {
+  margin-bottom: 16px;
+}
 .topbar-actions {
-  gap: 8px;
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -2446,204 +2335,96 @@ html[data-movimento-reduzido="true"] *::after {
   flex-direction: column;
 }
 
-/* Estado de rede e atualização: acompanha os temas e quebra no celular. */
-.pwa-aviso {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 14px 18px;
-  margin: 16px 0;
-  border: 1px solid var(--line);
+/* Caixas de texto */
+.field input:not([type="range"]),
+.field select,
+.field textarea {
+  min-height: 56px;
+  border: 1.5px solid #aebdba;
   border-radius: 12px;
-  background: var(--paper);
-  color: inherit;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
-.pwa-aviso > svg {
-  flex-shrink: 0;
+.field input::placeholder,
+.field textarea::placeholder {
+  color: #6b7c7c;
 }
-.pwa-aviso > span {
-  flex: 1 1 220px;
-  line-height: 1.5;
+.field input:not([type="range"]):hover,
+.field select:hover,
+.field textarea:hover {
+  border-color: var(--brand);
 }
-.pwa-aviso button {
-  font: inherit;
-  padding: 10px 14px;
-  border-radius: 8px;
-  border: 1px solid currentColor;
-  color: inherit;
+.field input:not([type="range"]):focus-visible,
+.field select:focus-visible,
+.field textarea:focus-visible {
+  outline: 2px solid transparent;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 4px rgb(0 108 103 / 0.22);
+}
+.field input:user-invalid,
+.field textarea:user-invalid {
+  border-color: #b3362a;
+  background: #fff8f7;
+}
+[data-theme="dark"] .field input::placeholder,
+[data-theme="dark"] .field textarea::placeholder {
+  color: #9db5b3;
+}
+[data-theme="dark"] .field input:not([type="range"]):focus-visible,
+[data-theme="dark"] .field select:focus-visible,
+[data-theme="dark"] .field textarea:focus-visible {
+  border-color: #68dbb9;
+  box-shadow: 0 0 0 4px rgb(104 219 185 / 0.28);
+}
+[data-theme="dark"] .field input:user-invalid,
+[data-theme="dark"] .field textarea:user-invalid {
+  border-color: #ff9c8f;
+  background: #3a2422;
+}
+
+/* Botões */
+.button {
+  border-radius: 12px;
+}
+.signup-callout {
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+.signup-callout p {
+  margin: 0 0 12px;
+}
+.button.outline,
+[data-theme="dark"] .button.outline {
   background: transparent;
-  cursor: pointer;
+  border: 2px solid var(--brand);
+  color: var(--brand);
+  font-size: 1rem;
 }
-.pwa-aviso button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+.button.outline:hover {
+  background: #e7f4ed;
 }
-.pwa-aviso button:focus-visible {
-  outline: 3px solid var(--brand);
-  outline-offset: 3px;
+[data-theme="dark"] .button.outline {
+  border-color: #68dbb9;
+  color: #68dbb9;
 }
-
-/* Um único acesso às configurações; tema rápido sem duplicar a navegação. */
-.topbar-actions .settings-link {
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  padding: 10px;
-  border: 1px solid var(--line);
-}
-.theme-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-}
-.theme-icon-light {
-  display: none;
-}
-[data-theme="dark"] .theme-icon-light {
-  display: block;
-}
-[data-theme="dark"] .theme-icon-dark {
-  display: none;
-}
-.settings-card .theme-options {
-  max-width: 480px;
-}
-.settings-card > .button {
-  width: auto;
-  max-width: 100%;
-}
-@media (max-width: 600px) {
-  .settings-card > .button {
-    width: 100%;
-  }
+[data-theme="dark"] .button.outline:hover {
+  background: #165359;
 }
 
-.date-grid .date-status {
-  font-size: 0.62rem;
-  line-height: 1.25;
-  font-weight: 600;
+/* Especialidades */
+.specialty {
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
-.date-grid button.date-unavailable {
-  background: #fff1f2;
-  border-color: #be123c;
-  color: #9f1239;
+.specialty:hover {
+  box-shadow: 0 6px 18px rgb(7 61 67 / 0.1);
 }
-.date-grid button.date-unavailable small {
-  color: inherit;
-}
-.date-grid button.date-unavailable.selected {
-  outline: 2px solid #9f1239;
-  outline-offset: 2px;
-}
-.date-grid button.date-limited:not(.selected) {
-  border-color: #a16207;
-}
-[data-theme="dark"] .date-grid button.date-unavailable {
-  background: #4c1727;
-  border-color: #fb7185;
-  color: #fecdd3;
-}
-[data-theme="dark"] .date-grid button.date-unavailable small {
-  color: inherit;
-}
-[data-theme="dark"] .date-grid button.date-unavailable.selected {
-  outline-color: #fb7185;
-}
-
-/* Pré-triagem: compactar a etapa de sintomas sem reduzir a área de toque. */
-.page-body.wide {
-  max-width: 1040px;
-  margin: 0 auto;
-}
-.page-head:has(+ .page-body.wide) {
-  max-width: 1040px;
-  margin: 0 auto;
-}
-.triage-form-card form {
-  gap: 18px;
-}
-.triage-form-card form > p {
-  margin: 0;
-}
-.triage-intake-grid,
-.triage-report-fields,
-.triage-details-grid {
-  display: grid;
-  gap: 16px;
+.specialty > strong {
   min-width: 0;
-}
-.triage-details-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.triage-details-grid .field:last-child {
-  grid-column: 1 / -1;
-}
-.symptom-picker legend {
-  margin-bottom: 8px;
-}
-.symptom-option {
-  min-height: 44px;
-  padding: 8px 10px;
-}
-.symptom-option span {
-  line-height: 1.35;
-}
-@media (min-width: 1100px) {
-  .triage-intake-grid {
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-    align-items: start;
-    gap: 24px;
-  }
-  .triage-details-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .triage-details-grid .field:last-child {
-    grid-column: auto;
-  }
-}
-@media (min-width: 1280px) {
-  .symptom-options {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-@media (max-width: 900px) {
-  .page-body.wide {
-    max-width: none;
-  }
-  .page-head:has(+ .page-body.wide) {
-    max-width: none;
-    margin-bottom: 24px;
-  }
-}
-@media (max-width: 520px) {
-  .triage-form-card form {
-    gap: 16px;
-  }
-  .triage-intake-grid,
-  .triage-report-fields,
-  .triage-details-grid {
-    gap: 12px;
-  }
-  .symptom-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .triage-form-card .field textarea {
-    min-height: 110px;
-  }
-  .audio-control .button {
-    width: 100%;
-  }
-}
-@media (max-width: 360px) {
-  .symptom-options,
-  .triage-details-grid {
-    grid-template-columns: 1fr;
-  }
-  .triage-details-grid .field:last-child {
-    grid-column: auto;
-  }
+  overflow-wrap: anywhere;
+  hyphens: auto;
 }

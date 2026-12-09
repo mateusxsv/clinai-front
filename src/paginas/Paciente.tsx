@@ -1,12 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Heart,
-  Eye,
-  Stethoscope,
-  Bone,
-  Baby,
-  ScanFace,
   ClipboardList,
   ArrowUpRight,
   ShieldCheck,
@@ -21,16 +15,9 @@ import {
   useAction,
 } from "../componentes/interface";
 import { useApp } from "../estado";
+import { especialidades } from "../dominio/especialidades";
 import { service } from "../servicos/api";
 import { HealthFields, HealthSummary } from "./Autenticacao";
-export const specialties = [
-  ["Clínica geral", Stethoscope],
-  ["Cardiologia", Heart],
-  ["Oftalmologia", Eye],
-  ["Ortopedia", Bone],
-  ["Dermatologia", ScanFace],
-  ["Pediatria", Baby],
-] as const;
 export function Home() {
   const { profile } = useApp();
   const [next, setNext] = useState<{
@@ -90,7 +77,7 @@ export function Home() {
         </Link>
       </div>
       <div className="specialties">
-        {specialties.map(([name, Icon]) => (
+        {especialidades.map(([name, Icon]) => (
           <Link
             to={"/medicos?especialidade=" + encodeURIComponent(name)}
             className="specialty"
