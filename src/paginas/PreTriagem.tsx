@@ -23,7 +23,6 @@ import {
   analisarPreTriagem,
   criarTicketTranscricao,
   enderecoWebSocketTranscricao,
-  service,
 } from "../servicos/api";
 
 const opcoesSintomas = [
@@ -153,7 +152,6 @@ export function Triage() {
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState("");
   const [assessment, setAssessment] = useState<TriageAssessment>();
-  const [specialties, setSpecialties] = useState<string[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -191,14 +189,19 @@ export function Triage() {
     if (key === "complaint" && value !== autoComplaintRef.current) {
       autoComplaintRef.current = "";
     }
-    setData((current) => ({ ...current, [key]: value }));
+    setAssessment(undefined);
+    setReport(undefined);
+    setData((current) => ({ ...current, [key]: value, triageAssessment: undefined }));
   };
 
   const alternarSintoma = (sintoma: string) => {
+    setAssessment(undefined);
+    setReport(undefined);
     setData((current) => {
       const sintomas = current.symptoms || [];
       return {
         ...current,
+        triageAssessment: undefined,
         symptoms: sintomas.includes(sintoma)
           ? sintomas.filter((item) => item !== sintoma)
           : [...sintomas, sintoma],
@@ -248,11 +251,14 @@ export function Triage() {
     setAudioError("");
     setStartingTranscription(true);
     startingRef.current = true;
+    setAssessment(undefined);
+    setReport(undefined);
     transcriptionCompleteRef.current = false;
     finalTranscriptRef.current = "";
     autoComplaintRef.current = "";
     setData((current) => ({
       ...current,
+      triageAssessment: undefined,
       audioTranscript: undefined,
       ...(current.audioTranscript && current.complaint === current.audioTranscript
         ? { complaint: "" }
@@ -403,20 +409,16 @@ export function Triage() {
     }
     setAnalysisError("");
     setAnalyzing(true);
+    setAssessment(undefined);
     try {
-      const profissionais = await service.getDoctors().catch(() => []);
-      const listaEspecialidades = [...new Set(
-        profissionais.map((doctor) => doctor.specialty.trim()).filter(Boolean),
-      )];
-      setSpecialties(listaEspecialidades);
       const resultado = await analisarPreTriagem({
         report: data,
         health: profile?.health,
-        specialties: listaEspecialidades,
       });
       const transcricao = resultado.transcription.trim();
       const reportAtualizado: Report = {
         ...data,
+        triageAssessment: resultado,
         ...(transcricao ? { audioTranscript: transcricao } : {}),
         ...(transcricao && !data.complaint.trim() ? { complaint: transcricao } : {}),
       };
@@ -443,11 +445,13 @@ export function Triage() {
     "Revise seu relato",
     "Seu próximo passo",
   ];
-  const destinoMedicos = assessment?.specialty && specialties.includes(assessment.specialty)
+  const destinoMedicos = assessment?.specialty
     ? `/medicos?especialidade=${encodeURIComponent(assessment.specialty)}`
     : "/medicos";
   const orientarEmergencia = assessment?.callAmbulance || assessment?.urgency === "emergency";
-  const temRelato = data.complaint.trim().length >= 5 || Boolean(data.audioTranscript?.trim());
+  const temRelato = data.complaint.trim().length >= 5
+    || Boolean(data.audioTranscript?.trim())
+    || Boolean(data.symptoms?.length);
 
   return (
     <Page
@@ -557,9 +561,12 @@ export function Triage() {
                             onChange={(e) => {
                               const value = e.target.value;
                               const transcricaoAutomaticaAnterior = autoComplaintRef.current;
+                              setAssessment(undefined);
+                              setReport(undefined);
                               setData((current) => ({
                                 ...current,
                                 audioTranscript: value,
+                                triageAssessment: undefined,
                                 ...(current.complaint === transcricaoAutomaticaAnterior
                                   ? { complaint: value }
                                   : {}),
@@ -596,13 +603,13 @@ export function Triage() {
                   <div className="triage-details-grid">
                     <Field
                       label="Quando começou?"
-                      required={!data.audioTranscript?.trim()}
+                      required={!temRelato}
                       value={data.onset}
                       onChange={(e) => update("onset", e.target.value)}
                     />
                     <Field
                       label="Onde sente o incômodo?"
-                      required={!data.audioTranscript?.trim()}
+                      required={!temRelato}
                       value={data.location}
                       onChange={(e) => update("location", e.target.value)}
                     />
@@ -629,13 +636,16 @@ export function Triage() {
                     min={0}
                     max={10}
                     value={data.pain}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      setAssessment(undefined);
+                      setReport(undefined);
                       setData((current) => ({
                         ...current,
                         pain: Number(e.target.value),
                         painProvided: true,
-                      }))
-                    }
+                        triageAssessment: undefined,
+                      }));
+                    }}
                   />
                   <Field
                     label="Há outros sintomas ou lesão recente?"
@@ -677,7 +687,12 @@ export function Triage() {
                   {analysisError && (
                     <p className="error-message" role="alert">{analysisError}</p>
                   )}
-                  <Button secondary onClick={() => setStep(2)}>
+                  <Button secondary onClick={() => {
+                    setAssessment(undefined);
+                    setData((current) => ({ ...current, triageAssessment: undefined }));
+                    setReport(undefined);
+                    setStep(2);
+                  }}>
                     Editar respostas
                   </Button>
                   <Button type="submit" disabled={analyzing}>
@@ -720,7 +735,12 @@ export function Triage() {
                         quadro e confirmar qualquer encaminhamento.
                       </p>
                       <ReportSummary report={data} />
-                      <Button secondary onClick={() => { setAssessment(undefined); setStep(2); }}>
+                      <Button secondary onClick={() => {
+                        setAssessment(undefined);
+                        setData((current) => ({ ...current, triageAssessment: undefined }));
+                        setReport(undefined);
+                        setStep(2);
+                      }}>
                         Revisar respostas
                       </Button>
                       {!orientarEmergencia && (
@@ -771,4 +791,3 @@ export function Triage() {
     </Page>
   );
 }
-
