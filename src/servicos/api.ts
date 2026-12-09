@@ -264,11 +264,45 @@ export const httpService: ClinAiService = {
 };
 export const service = httpService;
 
+export async function criarTicketTranscricao(): Promise<{ ticket: string }> {
+  return await request<{ ticket: string }>(
+    "/ai/transcricao-ticket",
+    "POST",
+    {},
+    90000,
+  );
+}
+
+export function enderecoWebSocketTranscricao() {
+  const configurado = import.meta.env.VITE_API_WS_BASE_URL?.trim();
+  if (configurado) {
+    let url: URL;
+    try {
+      url = new URL(configurado);
+    } catch {
+      throw new ApiError("O endereço da transcrição é inválido.", 503);
+    }
+    if (!["ws:", "wss:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+      throw new ApiError("O endereço da transcrição é inválido.", 503);
+    }
+    return `${url.origin}/ws/ai/transcricao`;
+  }
+
+  const base = enderecoApi();
+  if (base.startsWith("/")) {
+    const local = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+    return `${local ? "ws" : "wss"}://${local ? `${window.location.hostname}:3000` : "clinai-api-ucpj.onrender.com"}/ws/ai/transcricao`;
+  }
+
+  const url = new URL(base);
+  return `${url.protocol === "https:" ? "wss:" : "ws:"}//${url.host}/ws/ai/transcricao`;
+}
+
 export async function analisarPreTriagem(input: {
   report: Report;
   health?: Health;
   specialties: string[];
-  audio?: { mimeType: string; data: string };
 }): Promise<TriageAssessment> {
-  return await request<TriageAssessment>("/ai/pre-triagem", "POST", input, 60000);
+  return await request<TriageAssessment>("/ai/pre-triagem", "POST", input, 120000);
 }
+
