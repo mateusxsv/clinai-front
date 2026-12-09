@@ -34,9 +34,20 @@ export interface Report {
   location: string;
   evolution: string;
   pain: number;
+  painProvided?: boolean;
   other: string;
   medication: string;
   pregnancy: string;
+  symptoms?: string[];
+  audioTranscript?: string;
+}
+export interface TriageAssessment {
+  summary: string;
+  transcription: string;
+  specialty: string;
+  urgency: "emergency" | "same_day" | "routine" | "uncertain";
+  callAmbulance: boolean;
+  reason: string;
 }
 export interface Appointment {
   id: string;
