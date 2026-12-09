@@ -301,8 +301,6 @@ export function enderecoWebSocketTranscricao() {
 export async function analisarPreTriagem(input: {
   report: Report;
   health?: Health;
-  specialties: string[];
 }): Promise<TriageAssessment> {
   return await request<TriageAssessment>("/ai/pre-triagem", "POST", input, 120000);
 }
-

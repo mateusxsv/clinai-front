@@ -40,6 +40,7 @@ export interface Report {
   pregnancy: string;
   symptoms?: string[];
   audioTranscript?: string;
+  triageAssessment?: TriageAssessment;
 }
 export interface TriageAssessment {
   summary: string;

@@ -12,11 +12,18 @@ import {
 } from "../componentes/interface";
 import { service } from "../servicos/api";
 import { useApp } from "../estado";
-import type { Appointment } from "../dominio/tipos";
+import type { Appointment, TriageAssessment } from "../dominio/tipos";
 import { dateLabel, getTimes, nextDates } from "./Agendamento";
 import { HealthSummary } from "./Autenticacao";
 import { ReportSummary } from "./PreTriagem";
 // Datas da agenda seguem o fuso de Recife (UTC−3), como o restante do portal.
+function rotuloUrgencia(assessment: TriageAssessment) {
+  if (assessment.callAmbulance || assessment.urgency === "emergency") return "Emergência sugerida";
+  if (assessment.urgency === "same_day") return "Avaliação presencial hoje";
+  if (assessment.urgency === "routine") return "Consulta agendada";
+  return "Não foi possível estimar com segurança";
+}
+
 export function getNextAppointment(
   list: Appointment[],
   doctorId: string,
@@ -206,6 +213,23 @@ export function DoctorAgenda() {
               <ReportSummary report={detail.report} />
             ) : (
               <p>O paciente não preencheu a pré-triagem.</p>
+            )}
+            {detail.report?.triageAssessment && (
+              <section className="triage-assessment">
+                <h3>Sugestão automatizada da pré-triagem</h3>
+                <p><strong>Resumo:</strong> {detail.report.triageAssessment.summary || "Não informado"}</p>
+                {detail.report.triageAssessment.specialty && (
+                  <p><strong>Especialidade sugerida:</strong> {detail.report.triageAssessment.specialty}</p>
+                )}
+                <p><strong>Próximo passo sugerido:</strong> {rotuloUrgencia(detail.report.triageAssessment)}</p>
+                {detail.report.triageAssessment.reason && (
+                  <p><strong>Motivo informado pela IA:</strong> {detail.report.triageAssessment.reason}</p>
+                )}
+                {detail.report.triageAssessment.callAmbulance && (
+                  <p><strong>Alerta:</strong> a IA sugeriu ligar para o SAMU • 192.</p>
+                )}
+                <p className="notice">É uma sugestão automatizada baseada no relato; não é diagnóstico e precisa de avaliação clínica.</p>
+              </section>
             )}
             <p className="notice">
               Pendente de avaliação clínica. Revisar não equivale a concluir o
