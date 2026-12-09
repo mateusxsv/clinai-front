@@ -58,3 +58,4 @@ export const especialidades = [
   ["Psiquiatria", HeartHandshake],
   ["Reumatologia", Articulacao],
 ] as const;
+// teste
