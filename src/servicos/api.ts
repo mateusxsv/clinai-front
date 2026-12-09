@@ -6,6 +6,7 @@ import type {
   Health,
   Report,
   TriageAssessment,
+  Profile,
 } from "../dominio/tipos";
 
 // teste
@@ -215,7 +216,13 @@ export const httpService: ClinAiService = {
 
   recover: indisponivel,
 
-  saveProfile: indisponivel,
+  saveProfile: async (profile) => {
+    return await request<Profile>(
+        "/me",
+        "PUT",
+        profile
+    );
+  },
 
   getAppointments: async () => {
   return await request("/appointments");
